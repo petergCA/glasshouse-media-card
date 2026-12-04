@@ -65,7 +65,7 @@ For the full look, pair it with the **Glasshouse** theme.
 | `show_volume` | boolean | `true` | Show the volume slider and mute button. |
 | `show_group` | boolean | `true` | Show grouping toggles when the active player has a `group_members` attribute. |
 | `ignore_sources` | list | `[]` | Inputs that don't count as music, e.g. `[TV]` for a Sonos soundbar on its TV input: such a player is treated as idle and auto mode won't pick it. |
-| `standby` | number | `0` (off) | Minutes with nothing playing before a paused player's big now-playing panel folds into the compact row ("Nothing playing · Office · Paused · track") with a Resume button. Tap the text to bring the full panel back. Anything starting to play shows the full panel again. |
+| `standby` | number | `0` (off) | Minutes with nothing playing before a paused player's big now-playing panel folds into the compact row ("Nothing playing · Office · Paused · track") with a Resume button; the row keeps a small album art, the title, artist · album and the speaker, and the artwork still tints the card. Tap the text to bring the full panel back. Anything starting to play shows the full panel again. |
 
 A single player can also be given as `entity: media_player.x` instead of `players`.
 

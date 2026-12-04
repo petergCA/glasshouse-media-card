@@ -310,7 +310,10 @@ function setup(config, opts) {
     const { $, mock, click, card } = setup({ players: [P.office, P.bedroom, P.patio], default: 'media_player.office', standby: 5 });
     ok($('.now').hidden && !$('.idle').hidden, 'paused 10 min with standby 5 -> compact row');
     ok($('ha-card').classList.contains('is-standby'), 'standby class');
-    ok(/^Office · Paused · /.test($('.idle-txt .s').textContent), `standby line names the paused track (${$('.idle-txt .s').textContent})`);
+    eq($('.idle-txt .t').textContent, 'Undertow', 'standby shows the track title');
+    ok($('.idle-txt .s').textContent.length > 0, `standby shows artist/album (${$('.idle-txt .s').textContent})`);
+    eq($('.idle-txt .s3').textContent, 'Office · Paused', 'speaker and state on the third line');
+    ok(!$('.idle-art').hidden && /./.test($('.idle-art').getAttribute('src') || ''), 'small album art shown');
     ok(!$('.idle .pwr[aria-label="Resume"]').hidden, 'Resume button shown');
     ok(card._$.group.hidden, 'group section hidden in standby');
     const n = mock.calls.length;

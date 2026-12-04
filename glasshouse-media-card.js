@@ -6,7 +6,7 @@
 (() => {
   'use strict';
 
-  const VERSION = '1.2.0';
+  const VERSION = '1.2.1';
   const TAG = 'glasshouse-media-card';
 
   const HOLD_MS = 500;
@@ -351,6 +351,21 @@
     .idle-txt { flex: 1 1 auto; min-width: 0; text-align: left; }
     .idle-txt .t { font-size: 16px; font-weight: 650; letter-spacing: -0.005em; }
     .idle-txt .s { margin-top: 3px; color: var(--gh-text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    /* standby: small artwork + track, the artwork's colour still tints the card, no big panel */
+    ha-card.is-standby .bg-img.ready { opacity: 0.22; }
+    ha-card.is-standby .bg-glow {
+      background: radial-gradient(110% 140% at 0% 50%, color-mix(in srgb, var(--art) 24%, transparent), transparent 65%),
+        linear-gradient(180deg, rgba(8,11,18,0.10), rgba(8,11,18,0.42));
+    }
+    .idle-ic { position: relative; overflow: hidden; }
+    .idle-art { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+    ha-card.is-standby .idle-ic { width: 64px; height: 64px; border-radius: 14px;
+      box-shadow: 0 6px 18px -6px color-mix(in srgb, var(--art) 70%, transparent), inset 0 0 0 1px rgba(255,255,255,0.08); }
+    ha-card.is-standby .idle-txt .t { font-size: 16.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    ha-card.is-standby .idle-txt .s b { color: var(--gh-text); font-weight: 600; }
+    ha-card.is-standby .idle-txt .s3 { margin-top: 2px; font-size: 12.5px; color: var(--gh-text-3); display: flex; align-items: center; gap: 5px; }
+    ha-card.is-standby .idle-txt .s3 ha-icon { --mdc-icon-size: 14px; }
+    .idle-txt .s3 { display: none; }
     .pwr {
       flex: 0 0 auto; display: inline-flex; align-items: center; gap: 6px; height: 44px; padding: 0 16px 0 12px;
       border-radius: 999px; background: var(--gh-surface-2); color: var(--gh-text);
@@ -814,12 +829,15 @@
       $.idleS = h('div', { class: 's' });
       $.pwr = h('button', { class: 'pwr', 'aria-label': 'Turn on' }, [icon('mdi:power'), h('span', { text: 'Turn on' })]);
       $.pwr.addEventListener('click', () => { this._call('turn_on', { entity_id: this._active }); this._haptic('light'); });
-      $.idleBox = h('button', { class: 'idle-ic', 'aria-label': 'More info' }, $.idleIc);
+      $.idleArt = h('img', { class: 'idle-art', alt: '', hidden: true });
+      $.idleArt.addEventListener('error', () => { $.idleArt.hidden = true; });
+      $.idleBox = h('button', { class: 'idle-ic', 'aria-label': 'More info' }, [$.idleIc, $.idleArt]);
       $.idleBox.addEventListener('click', () => this._moreInfo(this._active));
       // standby: resume what was paused, or tap the text to bring the full panel back
       $.resume = h('button', { class: 'pwr', 'aria-label': 'Resume' }, [icon('mdi:play'), h('span', { text: 'Resume' })]);
       $.resume.addEventListener('click', () => { this._woke = true; this._call('media_play', { entity_id: this._active }); this._haptic('light'); this._update(); });
-      $.idleTxt = h('button', { class: 'idle-txt', 'aria-label': 'Show now playing' }, [$.idleT, $.idleS]);
+      $.idleS3 = h('div', { class: 's3' });
+      $.idleTxt = h('button', { class: 'idle-txt', 'aria-label': 'Show now playing' }, [$.idleT, $.idleS, $.idleS3]);
       $.idleTxt.addEventListener('click', () => { if (this._sleepy) { this._woke = true; this._update(); } else this._moreInfo(this._active); });
       $.idle = h('div', { class: 'idle' }, [$.idleBox, $.idleTxt, $.pwr, $.resume]);
 
@@ -873,14 +891,14 @@
       const unavailable = !st || st.state === 'unavailable';
       $.card.classList.toggle('is-standby', sleepy);
 
-      $.card.classList.toggle('is-idle', !media);
+      $.card.classList.toggle('is-idle', !media && !sleepy);
       $.card.classList.toggle('is-paused', media && !playing);
       $.card.classList.toggle('no-art', media && !this._artUrlFor(st));
       $.now.hidden = !media;
       $.idle.hidden = media;
 
       // artwork + colour
-      const url = media ? this._artUrlFor(st) : null;
+      const url = media || sleepy ? this._artUrlFor(st) : null;
       if (url !== this._artUrl) {
         this._artUrl = url;
         $.artImg.classList.remove('ready');
@@ -976,8 +994,26 @@
         $.idleIc.setAttribute('icon', this._playerConf(eid).icon || 'mdi:speaker');
         const off = !st || ['off', 'standby'].includes(st.state);
         const stateText = !st ? 'Not found' : unavailable ? 'Unavailable' : off ? 'Off' : cap(st.state);
-        setText($.idleT, unavailable ? 'Speaker unavailable' : 'Nothing playing');
-        setText($.idleS, sleepy ? `${name} · ${cap(st.state)}${a.media_title ? ` · ${a.media_title}` : ''}` : `${name} · ${stateText}`);
+        if (sleepy) {
+          // title, then artist · album, then the speaker and state
+          setText($.idleT, a.media_title || 'Nothing playing');
+          const lead = a.media_artist || a.media_album_artist || a.media_series_title || a.media_channel || '';
+          const tail = a.media_album_name || '';
+          $.idleS.textContent = '';
+          if (lead) $.idleS.append(h('b', { text: lead }));
+          if (lead && tail) $.idleS.append(document.createTextNode(' · '));
+          if (tail) $.idleS.append(document.createTextNode(tail));
+          if (!lead && !tail) $.idleS.textContent = name;
+          $.idleS3.replaceChildren(icon('mdi:pause'), document.createTextNode(`${name} · ${cap(st.state)}`));
+        } else {
+          setText($.idleT, unavailable ? 'Speaker unavailable' : 'Nothing playing');
+          setText($.idleS, `${name} · ${stateText}`);
+          $.idleS3.textContent = '';
+        }
+        const artUrl = sleepy ? this._artUrlFor(st) : null;
+        if (artUrl) { if ($.idleArt.getAttribute('src') !== artUrl) $.idleArt.src = artUrl; $.idleArt.hidden = false; }
+        else { $.idleArt.hidden = true; $.idleArt.removeAttribute('src'); }
+        $.idleIc.hidden = !!artUrl;
         $.pwr.hidden = sleepy || !(off && st && has(st, F.TURN_ON));
         $.resume.hidden = !(sleepy && (has(st, F.PLAY) || has(st, F.PAUSE)));
       }
