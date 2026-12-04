@@ -304,6 +304,40 @@ function setup(config, opts) {
       { players: [{ entity: 'media_player.x' }] }, 'stub config');
   }
 
+  console.log('standby (1.2.0)');
+  {
+    // office has been paused 10 min; nothing else plays
+    const { $, mock, click, card } = setup({ players: [P.office, P.bedroom, P.patio], default: 'media_player.office', standby: 5 });
+    ok($('.now').hidden && !$('.idle').hidden, 'paused 10 min with standby 5 -> compact row');
+    ok($('ha-card').classList.contains('is-standby'), 'standby class');
+    ok(/^Office · Paused · /.test($('.idle-txt .s').textContent), `standby line names the paused track (${$('.idle-txt .s').textContent})`);
+    ok(!$('.idle .pwr[aria-label="Resume"]').hidden, 'Resume button shown');
+    ok(card._$.group.hidden, 'group section hidden in standby');
+    const n = mock.calls.length;
+    click($('.idle .pwr[aria-label="Resume"]'));
+    ok(mock.calls.slice(n).some((x) => (x.service || x[1] || JSON.stringify(x)).toString().includes('media_play')), 'Resume calls media_play');
+    ok(!$('.now').hidden, 'resume wakes the full panel');
+  }
+  {
+    const { $ } = setup({ players: [P.office, P.bedroom, P.patio], default: 'media_player.office', standby: 30 });
+    ok(!$('.now').hidden, 'paused 10 min with standby 30 -> full panel');
+  }
+  {
+    const { $ } = setup({ players: [P.office, P.bedroom, P.patio], default: 'media_player.office' });
+    ok(!$('.now').hidden, 'no standby option -> unchanged behaviour');
+  }
+  {
+    const { $, click } = setup({ players: [P.office, P.bedroom, P.patio], default: 'media_player.office', standby: 5 });
+    click($('.idle-txt'));
+    ok(!$('.now').hidden, 'tapping the standby text brings the panel back');
+  }
+  {
+    const { w } = setup();
+    const c = w.document.createElement('glasshouse-media-card');
+    let threw = false; try { c.setConfig({ players: ['media_player.a'], standby: 'long' }); } catch (e) { threw = true; }
+    ok(threw, 'standby must be a number');
+  }
+
   console.log(`\n${passed} passed, ${failed} failed`);
   process.exit(failed ? 1 : 0);
 })();

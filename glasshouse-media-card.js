@@ -6,7 +6,7 @@
 (() => {
   'use strict';
 
-  const VERSION = '1.1.1';
+  const VERSION = '1.2.0';
   const TAG = 'glasshouse-media-card';
 
   const HOLD_MS = 500;
@@ -348,7 +348,7 @@
       box-shadow: inset 0 0 0 1px rgba(255,255,255,0.06);
     }
     .idle-ic ha-icon { --mdc-icon-size: 26px; }
-    .idle-txt { flex: 1 1 auto; min-width: 0; }
+    .idle-txt { flex: 1 1 auto; min-width: 0; text-align: left; }
     .idle-txt .t { font-size: 16px; font-weight: 650; letter-spacing: -0.005em; }
     .idle-txt .s { margin-top: 3px; color: var(--gh-text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     .pwr {
@@ -517,6 +517,10 @@
         }
         return o;
       });
+      // standby: minutes with nothing playing before the paused now-playing panel folds into the compact row
+      if (config.standby !== undefined && !(typeof config.standby === 'number' && config.standby >= 0)) {
+        throw new Error('glasshouse-media-card: "standby" must be a number of minutes (0 = off)');
+      }
       const def = config.default === undefined ? 'auto' : config.default;
       if (def !== 'auto' && !players.some((p) => p.entity === def)) {
         throw new Error('glasshouse-media-card: "default" must be "auto" or one of the configured players');
@@ -528,7 +532,7 @@
       }
       this._config = {
         ...config, players, default: def,
-        show_volume: config.show_volume !== false, show_group: config.show_group !== false,
+        show_volume: config.show_volume !== false, show_group: config.show_group !== false, standby: Number(config.standby) || 0,
         ignore_sources: (Array.isArray(config.ignore_sources) ? config.ignore_sources : config.ignore_sources ? [config.ignore_sources] : [])
           .map((x) => String(x).toLowerCase()),
       };
@@ -536,6 +540,7 @@
       this._seen.clear();
       this._active = null;
       this._userPicked = false;
+      this._woke = false;
       this._volTarget = null;
       this._seekTarget = null;
       if (this._hass) this.hass = this._hass;
@@ -585,9 +590,23 @@
       document.removeEventListener('visibilitychange', this._onVis);
       if (this._io) { this._io.disconnect(); this._io = null; }
       this._stopTicker();
+      clearTimeout(this._sbTimer); this._sbTimer = null;
     }
 
     /* ------------------------------------------------------------ state */
+
+    /** Standby: nothing has played for `standby` minutes, so a paused/finished player shows the compact row. */
+    _standby(st) {
+      const mins = this._config.standby;
+      clearTimeout(this._sbTimer); this._sbTimer = null;
+      if (!mins || !st || st.state === 'playing' || !this._hasMedia(st)) return false;
+      if (this._config.players.some((p) => { const x = this._stateOf(p.entity); return x && x.state === 'playing' && !this._ignored(x); })) { this._woke = false; return false; }
+      if (this._woke) return false;
+      const since = Date.parse(st.last_changed) || Date.now();
+      const left = since + mins * 60000 - Date.now();
+      if (left > 0) { this._sbTimer = setTimeout(() => this._update(), left + 500); return false; }
+      return true;
+    }
 
     _stateOf(id) { return id && this._hass ? this._hass.states[id] : undefined; }
 
@@ -797,7 +816,12 @@
       $.pwr.addEventListener('click', () => { this._call('turn_on', { entity_id: this._active }); this._haptic('light'); });
       $.idleBox = h('button', { class: 'idle-ic', 'aria-label': 'More info' }, $.idleIc);
       $.idleBox.addEventListener('click', () => this._moreInfo(this._active));
-      $.idle = h('div', { class: 'idle' }, [$.idleBox, h('div', { class: 'idle-txt' }, [$.idleT, $.idleS]), $.pwr]);
+      // standby: resume what was paused, or tap the text to bring the full panel back
+      $.resume = h('button', { class: 'pwr', 'aria-label': 'Resume' }, [icon('mdi:play'), h('span', { text: 'Resume' })]);
+      $.resume.addEventListener('click', () => { this._woke = true; this._call('media_play', { entity_id: this._active }); this._haptic('light'); this._update(); });
+      $.idleTxt = h('button', { class: 'idle-txt', 'aria-label': 'Show now playing' }, [$.idleT, $.idleS]);
+      $.idleTxt.addEventListener('click', () => { if (this._sleepy) { this._woke = true; this._update(); } else this._moreInfo(this._active); });
+      $.idle = h('div', { class: 'idle' }, [$.idleBox, $.idleTxt, $.pwr, $.resume]);
 
       // speakers + group
       // ha-scrollbar: hass-swipe-navigation leaves horizontally scrollable .ha-scrollbar elements alone
@@ -843,9 +867,11 @@
       const eid = this._active;
       const st = this._stateOf(eid);
       const a = (st && st.attributes) || {};
-      const media = this._hasMedia(st);
+      const sleepy = (this._sleepy = this._standby(st));
+      const media = this._hasMedia(st) && !sleepy;
       const playing = !!st && st.state === 'playing';
       const unavailable = !st || st.state === 'unavailable';
+      $.card.classList.toggle('is-standby', sleepy);
 
       $.card.classList.toggle('is-idle', !media);
       $.card.classList.toggle('is-paused', media && !playing);
@@ -951,8 +977,9 @@
         const off = !st || ['off', 'standby'].includes(st.state);
         const stateText = !st ? 'Not found' : unavailable ? 'Unavailable' : off ? 'Off' : cap(st.state);
         setText($.idleT, unavailable ? 'Speaker unavailable' : 'Nothing playing');
-        setText($.idleS, `${name} · ${stateText}`);
-        $.pwr.hidden = !(off && st && has(st, F.TURN_ON));
+        setText($.idleS, sleepy ? `${name} · ${cap(st.state)}${a.media_title ? ` · ${a.media_title}` : ''}` : `${name} · ${stateText}`);
+        $.pwr.hidden = sleepy || !(off && st && has(st, F.TURN_ON));
+        $.resume.hidden = !(sleepy && (has(st, F.PLAY) || has(st, F.PAUSE)));
       }
 
       this._updateChips();
@@ -997,7 +1024,7 @@
       const eid = this._active;
       const st = this._stateOf(eid);
       const members = st && Array.isArray(st.attributes.group_members) ? st.attributes.group_members : null;
-      const show = this._config.show_group && !!members && this._hasMedia(st);
+      const show = this._config.show_group && !!members && this._hasMedia(st) && !this._sleepy;
       $.group.hidden = !show;
       if (!show) return;
       const candidates = [];
