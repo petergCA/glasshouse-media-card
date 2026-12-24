@@ -1,6 +1,6 @@
 # Glasshouse Media Card
 
-A now-playing card for Home Assistant that replaces the stock media cards. It shows large artwork with
+A now-playing card for Home Assistant that replaces the stock media cards. Two layouts: the compact card below, and a [full player with a speaker list](#full-layout). It shows large artwork with
 a soft glow taken from the cover's colours, a live progress bar, transport controls sized for thumbs,
 volume, a speaker switcher and Sonos-style grouping. Part of the **Glasshouse** suite: refined dark
 glass, one accent per device type, live numbers.
@@ -60,6 +60,7 @@ For the full look, pair it with the **Glasshouse** theme.
 | Option | Type | Default | Description |
 |---|---|---|---|
 | `type` | string | **required** | `custom:glasshouse-media-card` |
+| `layout` | `compact` or `full` | `compact` | `compact` is the card described here. `full` is a bigger player with a speaker list: see [Full layout](#full-layout). |
 | `players` | list | **required** | `media_player` entities, as ids or objects (below). The card shows one active player at a time. |
 | `default` | `auto` or entity | `auto` | Which player is active first. `auto` = the most recently changed playing player, else the first one. In `auto` mode the card also moves to a player that starts playing while the active one has nothing on, until you pick a speaker yourself. |
 | `show_volume` | boolean | `true` | Show the volume slider and mute button. |
@@ -76,6 +77,72 @@ Player object options:
 | `entity` | entity | **Required.** A `media_player` entity id. |
 | `name` | string | Display name (defaults to the friendly name). |
 | `icon` | string | Chip icon (defaults to the entity's state icon). |
+
+## Full layout
+
+`layout: full` is a larger player built for Sonos households: a big cover over the controls, the
+**Up next** queue, your Sonos favorites when nothing plays, an optional **Find music** search, and a
+**speaker list** where a check decides which speakers play together and every speaker has its own volume.
+
+- **Now playing:** cover (tap for more-info), title, artist, where it plays ("Living room + Kitchen"),
+  progress with seek, shuffle / previous / play / next / repeat. Skips that a station refuses are
+  reported instead of silently ignored. Players named in `ignore_sources` (e.g. a soundbar on `TV`)
+  never count as music.
+- **Up next:** the rest of the Sonos queue (read with `sonos.get_queue`), up to `queue` songs, in its own
+  scrolling list. Tap a song to jump to it. Hidden with shuffle on.
+- **Nothing playing:** the Sonos favorites of the checked speaker, one tap to start one there.
+- **Find music** (with `spotify`): search Spotify and browse your playlists, recent plays, saved albums
+  and Sonos favorites through [SpotifyPlus](https://github.com/thlucas1/homeassistantcomponent_spotifyplus).
+  What you pick plays on the checked speakers through Sonos, so grouping, skip and volume keep working.
+- **Speakers:** each Sonos speaker has a volume slider and a check. While music plays, checking a
+  speaker joins it to the group and unchecking takes it out; with nothing playing, checks choose where
+  the next favorite or song goes. Tap a speaker that plays something else to show that music instead.
+- **Zones** follow a speaker (e.g. a receiver's second zone fed by a Sonos): own volume and power button,
+  and a check that mirrors the speaker it follows.
+- **Extra speakers** from another system (e.g. Echo devices) get a volume slider only, since they can't
+  join a Sonos group.
+- **Do not disturb:** one row says where it is on ("On: Kitchen, Office"); tap it for a sheet with a
+  switch per device, showing running timers.
+- **Two linked cards:** `part: now` and `part: speakers` with the same `link` split the player and the
+  speaker list into separate cards that share their state, so you can place them in different
+  sections. The speakers part fills a wide section and splits its list into two columns at 760 px.
+
+| Option | Type | Default | Description |
+|---|---|---|---|
+| `speakers` | list | **required** | Sonos `media_player` entities (ids or `{entity, name, icon}`), the ones that can be grouped. |
+| `zones` | list | `[]` | `{entity, name, icon, follows}`: a player that plays whatever `follows` plays. |
+| `extra` | list | `[]` | `{entity, name, icon, label}`: volume-only speakers. `label` (default `Echo`) is shown under the name. |
+| `order` | list | config order | Entity ids in the order the speaker list should show them; unlisted ones follow. |
+| `players` | list | `[]` | Other players Now playing may follow when they play (an Echo, a Spotify player). |
+| `spotify` | entity | – | A SpotifyPlus `media_player`; turns on **Find music**. |
+| `ignore_sources` | list | `[TV]` | Inputs that don't count as music. |
+| `queue` | number | `20` | Up next length; `0` hides it. |
+| `dnd` | object | – | `{title, items: [{name, entity, player, timer}]}`: `entity` is the do-not-disturb switch, `player` its media player (hold opens it), `timer` a next-timer sensor. |
+| `title` / `speakers_title` | string | `Now playing` / `Speakers` | Pane titles; `speakers_title: ""` hides the speakers heading. |
+| `part` | `both`, `now`, `speakers` | `both` | Show both panes, or one of them (needs `link`). |
+| `link` | string | – | Any name shared by the `now` and `speakers` cards that belong together. |
+
+```yaml
+type: custom:glasshouse-media-card
+layout: full
+speakers:
+  - { entity: media_player.living_room, name: Living room, icon: mdi:sofa }
+  - { entity: media_player.kitchen, name: Kitchen, icon: mdi:countertop }
+  - { entity: media_player.patio, name: Patio, icon: mdi:umbrella-beach }
+zones:
+  - { entity: media_player.receiver_zone_2, name: Garden, follows: media_player.living_room }
+extra:
+  - { entity: media_player.bedroom_echo, name: Bedroom, icon: mdi:bed }
+order: [media_player.living_room, media_player.receiver_zone_2, media_player.kitchen]
+spotify: media_player.spotifyplus_me
+dnd:
+  title: Echo do not disturb
+  items:
+    - { name: Bedroom, entity: switch.bedroom_echo_do_not_disturb_switch, player: media_player.bedroom_echo, timer: sensor.bedroom_echo_next_timer }
+```
+
+Split over two sections: put the same options in two cards, one with `part: now` and one with
+`part: speakers`, both with `link: media`.
 
 ### Gestures
 
