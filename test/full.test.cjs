@@ -52,6 +52,12 @@ const st = (state, attributes = {}, last_changed = '2026-01-01T00:00:00Z') => ({
   // volume on the Echo row
   const r = $$('.spr')[0].querySelector('.vol'); r.value = '62'; r.dispatchEvent(new w.Event('change'));
   eq(calls.pop(), ['media_player.volume_set', { entity_id: 'mp.e', volume_level: 0.62 }], 'echo volume');
+  // master volume: Alpha (0.5) and the zone that follows it (0.3) play; Beta has no volume, so it's left out
+  ok(!$('.mvh').hidden && $('.head .meta').hidden, 'master shows for 2+ playing, hint hides');
+  eq($('.mv-p').textContent, '50%', 'master shows the loudest');
+  const mvr = $('.mvh .vol'); mvr.value = '25'; mvr.dispatchEvent(new w.Event('change'));
+  eq(calls.splice(-2).sort((x, y) => x[1].entity_id.localeCompare(y[1].entity_id)), [['media_player.volume_set', { entity_id: 'mp.a', volume_level: 0.25 }], ['media_player.volume_set', { entity_id: 'mp.z', volume_level: 0.15 }]], 'master halves both, balance kept');
+  eq(L.masterPlan({ a: 0.03, b: 0.02 }, 0.4, L.masterPlan({ a: 0.2, b: 0.1 }, 0.03, null).memo).set, { a: 0.4, b: 0.2 }, 'remembered ratio survives rounding down low');
   // dnd sheet
   $('.dn').click(); eq($$('.ec-n').map((x) => x.textContent), ['Echo one', 'Echo two'], 'sheet lists every switch');
   $$('.ec')[1].click(); eq(calls.pop(), ['homeassistant.toggle', { entity_id: 'sw.e2' }], 'tile toggles its switch');

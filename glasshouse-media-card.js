@@ -6,7 +6,7 @@
 (() => {
   'use strict';
 
-  const VERSION = '1.3.0';
+  const VERSION = '1.4.0';
   const TAG = 'glasshouse-media-card';
 
   const HOLD_MS = 500;
@@ -1340,6 +1340,16 @@
   };
   // [id, x] pairs in the order of `order`; ids not in it keep their place after the listed ones
   L.orderBy = (rows, order) => { const o = order || [], at = (id) => { const i = o.indexOf(id); return i < 0 ? o.length : i; }; return rows.map((r, i) => [r, i]).sort((a, b) => at(a[0][0]) - at(b[0][0]) || a[1] - b[1]).map((x) => x[0]); };
+  // master volume: every playing speaker keeps its share of the loudest one, so the balance holds. Volumes are whole percents,
+  // so while the speakers still sit where the last move put them, the remembered ratio is reused instead of re-reading it.
+  L.masterPlan = (levels, target, memo) => {
+    const ids = Object.keys(levels).sort(); const same = !!memo && memo.ids.join() === ids.join() && ids.every((k) => Math.abs(levels[k] - memo.last[k]) <= 0.015);
+    let ratio;
+    if (same) ratio = memo.ratio;
+    else { const top = Math.max(0, ...ids.map((k) => levels[k])); ratio = Object.fromEntries(ids.map((k) => [k, top > 0 ? levels[k] / top : 1])); }
+    const set = Object.fromEntries(ids.map((k) => [k, Math.round(Math.min(1, Math.max(0, ratio[k] * target)) * 100) / 100]));
+    return { set, memo: { ids, ratio, last: set } };
+  };
   L.dndSummary = (names) => (!names.length ? 'Off everywhere' : names.length <= 2 ? `On: ${names.join(', ')}` : `On in ${names.length} rooms`);
   L.favorites = (s) => ((s && s.attributes.source_list) || []).filter((x) => x && !/^(line-in|tv)$/i.test(x));
   // any SpotifyPlus item as { kind, uri, id, name, sub, img }; null for things that can't be played
@@ -1488,6 +1498,10 @@
     .spr.playing .sp-s { color: var(--gh-accent); font-weight: 600; }
     .sp-b { width: 40px; height: 40px; border-radius: 50%; display: grid; place-items: center; color: var(--gh-text-2); }
     .sp-b ha-icon { --mdc-icon-size: 26px; } .sp-b:active { background: var(--gh-surface-2); } .sp-b.sel { color: var(--gh-accent); } .sp-b.fix { pointer-events: none; }
+    .mvh { flex: 0 1 260px; min-width: 150px; display: grid; grid-template-columns: auto minmax(0, 1fr) 40px; align-items: center; gap: 6px; height: 36px; padding: 0 8px 0 12px; border-radius: 999px;
+      background: color-mix(in srgb, var(--gh-accent) 14%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--gh-accent) 34%, transparent); }
+    .mvh > ha-icon { --mdc-icon-size: 18px; color: var(--gh-accent); } .mvh .vol { height: 26px; }
+    .mv-p { font-size: 12px; font-weight: 700; color: var(--gh-accent); text-align: right; font-variant-numeric: tabular-nums; }
     .dn { display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto; align-items: center; gap: 9px; height: 48px; padding: 0 10px 0 14px; margin-top: 4px; border-radius: var(--gh-radius-sm);
       background: var(--gh-surface-2); box-shadow: inset 0 0 0 1px var(--gh-border); font-weight: 600; text-align: left; }
     .dn > ha-icon { --mdc-icon-size: 20px; color: var(--gh-text-3); }
@@ -1790,7 +1804,27 @@
       const ordered = L.orderBy(rows, cfg.order).map((r) => r[1]); const half = Math.ceil(ordered.length / 2);
       ordered.forEach((el, i) => setCls(el, 'top2', i === half)); // first row of the second column when the list splits
       const list = h('div', { class: 'sp-list' }, ordered); list.style.setProperty('--rows', String(half));
-      const kids = [cfg.speakers_title ? h('div', { class: 'head' }, [icon('mdi:speaker-multiple'), h('span', { class: 't', text: cfg.speakers_title }), h('span', { class: 'meta', text: 'Check where to play' })]) : null, list];
+      // master volume over every playing speaker (Sonos, a zone that plays along, an extra), shown for 2 or more; it takes the
+      // place of the "Check where to play" hint in the header
+      const zoneOf = Object.fromEntries(cfg.zones.map((z) => [z.entity, z.follows]));
+      const allIds = [...cfg.speakers, ...cfg.zones, ...cfg.extra].map((x) => x.entity);
+      const playingNow = (hass) => allIds.filter((id) => { const s = hass.states[id]; if (!s || isUn(s) || s.attributes.volume_level == null) return false;
+        if (zoneOf[id]) { const m = hass.states[zoneOf[id]]; return s.state !== 'off' && !!m && m.state === 'playing'; } return s.state === 'playing'; });
+      let memo = null; const pct = h('span', { class: 'mv-p' });
+      const mvol = this._slider((v) => {
+        const hass = me._hass, on = playingNow(hass); if (on.length < 2) return;
+        const plan = L.masterPlan(Object.fromEntries(on.map((id) => [id, Number(hass.states[id].attributes.volume_level)])), v / 100, memo); memo = plan.memo;
+        for (const [id, lv] of Object.entries(plan.set)) me._call(MP, 'volume_set', { entity_id: id, volume_level: lv });
+      }, 'Volume of every playing speaker');
+      mvol.el.addEventListener('input', () => setText(pct, `${mvol.el.value}%`));
+      const mv = h('div', { class: 'mvh', title: 'All playing speakers, same balance' }, [icon('mdi:volume-high'), mvol.el, pct]);
+      const meta = h('span', { class: 'meta', text: 'Check where to play' });
+      this._subs.push((hass) => {
+        const on = playingNow(hass); mv.hidden = on.length < 2; meta.hidden = !mv.hidden; if (mv.hidden) return;
+        const top = Math.max(...on.map((id) => Number(hass.states[id].attributes.volume_level)));
+        mv.setAttribute('aria-label', `${on.length} playing speakers`); mvol.set(Math.round(top * 100)); if (this.shadowRoot.activeElement !== mvol.el) setText(pct, `${Math.round(top * 100)}%`);
+      });
+      const kids = [cfg.speakers_title ? h('div', { class: 'head' }, [icon('mdi:speaker-multiple'), h('span', { class: 't', text: cfg.speakers_title }), meta, mv]) : mv, list];
       if (cfg.dnd) kids.push(this._dndRow(cfg.dnd));
       return h('div', { class: 'pane spk' }, [h('div', { class: 'spk-in' }, kids)]);
     }

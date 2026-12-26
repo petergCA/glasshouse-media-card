@@ -101,6 +101,8 @@ Player object options:
   and a check that mirrors the speaker it follows.
 - **Extra speakers** from another system (e.g. Echo devices) get a volume slider only, since they can't
   join a Sonos group.
+- **Master volume:** with two or more speakers playing, a slider in the speakers header moves all of them in the
+  same proportion, so their balance holds. The balance you set is remembered while no one changes a single speaker.
 - **Do not disturb:** one row says where it is on ("On: Kitchen, Office"); tap it for a sheet with a
   switch per device, showing running timers.
 - **Two linked cards:** `part: now` and `part: speakers` with the same `link` split the player and the
